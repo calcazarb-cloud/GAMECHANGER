@@ -76,56 +76,64 @@ const THEMES=[
 // ---------- level ----------
 const ROAD=5;
 function rng(seed){let s=(seed*9301+49297)%2147483647;return()=>((s=(s*16807)%2147483647)/2147483647)}
-const KINDS={men:{lab:'soldados',step:1},mul:{lab:'soldados',step:0},dmg:{lab:'daño %',step:1},rate:{lab:'velocidad %',step:1}};
-function makeGate(r,L,x1,x2){
-  const k=r();let kind,v;const bad=r()<Math.min(0.6,0.3+L*0.035);
-  if(k<0.45){kind='men';v=bad?-(4+Math.floor(r()*6+L*1.5)):(3+Math.floor(r()*5+L))}
-  else if(k<0.57){kind='mul';v=2}
-  else if(k<0.79){kind='dmg';v=bad?-(15+Math.floor(r()*15)):(10+Math.floor(r()*20))}
-  else{kind='rate';v=bad?-(15+Math.floor(r()*15)):(10+Math.floor(r()*20))}
-  return{kind,v,x1,x2,flash:0,max:kind==='men'?10+L*4:45};
+const KINDS={men:{lab:'soldados'},mul:{lab:'soldados'},div:{lab:'soldados'},dmg:{lab:'daño %'},rate:{lab:'velocidad %'}};
+function G(kind,v,L){const g={kind,v,v0:v,flash:0,acc:0};if(kind==='div'){g.prog=0;g.need=40+L*30}return g}
+function gatePattern(r,L){
+  const small=()=>G('men',3+Math.floor(r()*4+L),L);
+  const bigNeg=()=>G('men',-(14+Math.floor(r()*8)+L*9),L);
+  const pct=(k,neg)=>G(k,neg?-(30+Math.floor(r()*20)+L*6):(8+Math.floor(r()*12)),L);
+  const p=r();let a,b;
+  if(p<0.25){a=small();b=bigNeg()}
+  else if(p<0.45){a=pct(r()<.5?'dmg':'rate',false);b=G('div',2,L)}
+  else if(p<0.62){a=G('mul',2,L);b=pct(r()<.5?'dmg':'rate',true)}
+  else if(p<0.8){a=pct('dmg',false);b=pct('rate',true)}
+  else{return [r()<.5?bigNeg():pct(r()<.5?'dmg':'rate',true)]}
+  return r()<.5?[a,b]:[b,a];
 }
-const NEWS={2:'¡Barriles y cofres! Dispárales',3:'¡Cuidado con los lobos, son rápidos!',4:'Goblins con ballesta: esquiva sus flechas',5:'¡Sierras gigantes! No las toques',6:'Orcos gigantes: aguantan mucho'};
+const NEWS={2:'Barriles y cofres',3:'¡Llegan los lobos!',4:'Goblins con ballesta',5:'Sierras gigantes',6:'Orcos gigantes'};
+const HINTS=['Pista: las puertas rojas más grandes esconden algo si les disparas lo suficiente.','Pista: ¿qué pasa si le disparas mucho a una puerta ÷2?','Pista: los barriles explotan en cadena.','Pista: los cofres guardan poderes especiales.','Pista: el dragón es débil mientras escupe fuego.','Pista: derriba en el aire las rocas del troll.','Pista: interrumpe al Rey Esqueleto cuando invoca.','Pista: a veces conviene más daño que más soldados.'];
 function bossFor(L){return['troll','dragon','lich'][(L-1)%3]}
 function makeLevel(L){
   const r=rng(L*13+5),items=[];let z=22;
   const waves=5+Math.min(5,Math.floor(L/2));
-  const hp=1+(L-1)*0.9;
-  const pool=['orc'];if(L>=3)pool.push('wolf');if(L>=4)pool.push('gob');if(L>=6)pool.push('brute');
-  const add=(type,x,zz)=>{const a=ART[type];items.push({type:'enemy',kind:type,x,z:zz,hp:a.hp*hp,max:a.hp*hp,speed:a.speed*(0.9+r()*0.2),bite:a.bite,alive:true,hit:0,cd:1+r()*2,ph:r()*6})};
+  const hp=1+(L-1)*0.6;
+  const pool=['orc','orc'];if(L>=3)pool.push('wolf');if(L>=4)pool.push('gob');if(L>=6)pool.push('brute');
+  let wf=1;const add=(type,x,zz)=>{const a=ART[type],h=a.hp*hp*wf;items.push({type:'enemy',kind:type,x,z:zz,hp:h,max:h,speed:a.speed*(0.9+r()*0.2),bite:a.bite,alive:true,hit:0,cd:1+r()*2,ph:r()*6})};
   for(let w=0;w<waves;w++){
-    if(w===0)items.push({type:'gates',z,used:false,g:[{kind:'men',v:4+L,x1:-ROAD,x2:-0.1,flash:0,max:12+L*4},{kind:'dmg',v:20,x1:0.1,x2:ROAD,flash:0,max:45}]});
-    else{const two=r()<0.65;items.push({type:'gates',z,used:false,g:two?[makeGate(r,L,-ROAD,-0.1),makeGate(r,L,0.1,ROAD)]:[r()<.5?makeGate(r,L,-ROAD,-0.1):makeGate(r,L,0.1,ROAD)]})}
+    wf=0.6+w*0.3;
+    let gs=w===0?[G('men',4+L,L),G('dmg',20,L)]:gatePattern(r,L);
+    if(gs.length===2){gs[0].x1=-ROAD;gs[0].x2=-0.1;gs[1].x1=0.1;gs[1].x2=ROAD}else{const left=r()<.5;gs[0].x1=left?-ROAD:0.1;gs[0].x2=left?-0.1:ROAD}
+    items.push({type:'gates',z,used:false,g:gs});
     z+=14;
-    // props
-    if(L>=2&&r()<0.55){items.push({type:'barrel',x:(r()*2-1)*(ROAD-1.2),z:z+r()*4,hp:3,alive:true,hit:0});}
-    if(L>=2&&r()<0.35){items.push({type:'chest',x:(r()*2-1)*(ROAD-1.4),z:z+6+r()*4,hp:12+L*8,max:12+L*8,alive:true,hit:0})}
-    if(L>=5&&r()<0.45){items.push({type:'saw',z:z-4,x:0,ph:r()*6,sp:1.2+r()*0.8+L*0.05,alive:true});}
-    // horde
-    const n=w===0?4+L:5+Math.floor(w*3.4+L*2.8+r()*5);
-    const formationType=r();
+    const depth=12+Math.min(10,w*1.5);
+    if(L>=2&&w>0&&r()<0.6){const bx=(r()*2-1)*(ROAD-1.5),bz=z+4+r()*depth*0.6,k=2+Math.floor(r()*3);for(let i=0;i<k;i++)items.push({type:'barrel',x:Math.max(-ROAD+0.8,Math.min(ROAD-0.8,bx+(r()*2-1)*1.8)),z:bz+i*2.2,hp:3,alive:true,hit:0})}
+    if(L>=2&&w>0&&r()<0.4){const side=r()<.5?-1:1;items.push({type:'chest',x:side*(ROAD-1.1),z:z+depth+2,hp:30+L*25,max:30+L*25,alive:true,hit:0})}
+    if(L>=5&&r()<0.45)items.push({type:'saw',z:z-4,x:0,ph:r()*6,sp:1.2+r()*0.8+L*0.05,alive:true});
+    const n=w===0?5+L:Math.floor((14+L*7)*(0.55+w*0.42)*(1+r()*0.25));
+    const ft=r();
     for(let i=0;i<n;i++){
       let t=w===0?'orc':pool[Math.floor(r()*pool.length)];if(t==='brute'&&r()<0.6)t='orc';
-      let x=(r()*2-1)*(ROAD-0.6),zz=z+4+r()*12;
-      if(formationType<0.3){x=((i%6)/5*2-1)*(ROAD-0.8);zz=z+4+Math.floor(i/6)*1.4}
+      let x=(r()*2-1)*(ROAD-0.6),zz=z+4+r()*depth;
+      if(ft<0.3){const cols=8;x=((i%cols)/(cols-1)*2-1)*(ROAD-0.7);zz=z+4+Math.floor(i/cols)*1.3}
+      else if(ft<0.5){const side=i%2?1:-1;x=side*(1.5+r()*(ROAD-2.2));}
       add(t,x,zz);
     }
-    if(L>=3&&w===Math.floor(waves/2))add('brute',0,z+18); // mini-boss
-    z+=26;
+    if(L>=3&&w===Math.floor(waves/2))for(let i=0;i<Math.min(4,1+Math.floor(L/4));i++)add('brute',(i-1)*2,z+depth+2);
+    z+=depth+16;
   }
-  const bk=bossFor(L),bhp=Math.round(55*Math.pow(L,1.75)+60);
-  items.push({type:'enemy',kind:bk,boss:true,x:0,z:z+14,hp:bhp,max:bhp,speed:1.6,bite:0,alive:true,hit:0,cd:2.5,ph:0});
+  const bk=bossFor(L),bhp=Math.round(160*Math.pow(L,1.85)+190);
+  items.push({type:'enemy',kind:bk,boss:true,x:0,z:z+14,hp:bhp,max:bhp,speed:1.6,bite:0,alive:true,hit:0,cd:2.5,ph:0,stun:0,chan:0});
   return{items,end:z+14,theme:THEMES[(L-1)%THEMES.length],boss:bk};
 }
 
 // ---------- state ----------
-let S=null;
+let S=null,fails=0,failLevel=0;
 function newRun(){
-  S={lv:makeLevel(level),z:0,px:0,targetPx:0,n:5+UP.men*2,dmg:1+UP.dmg*0.12,rate:2*(1+UP.rate*0.1),units:[],bullets:[],shots:[],rocks:[],fires:[],state:'idle',t:0,fireAcc:0,popups:[],sparks:[],shake:0,eat:0,loot:0};
+  S={lv:makeLevel(level),z:0,px:0,targetPx:0,n:5+UP.men*2,dmg:1+UP.dmg*0.12,rate:2*(1+UP.rate*0.1),pow:{},units:[],bullets:[],shots:[],rocks:[],fires:[],state:'idle',t:0,fireAcc:0,popups:[],sparks:[],shake:0,eat:0,loot:0,critT:0};
   syncUnits(true);
   $('lvl').textContent='Nivel '+level;$('coins').textContent='🪙 '+coins;stats();
 }
-function stats(){$('sDmg').textContent='⚔️ '+S.dmg.toFixed(1);$('sRate').textContent='🔥 '+S.rate.toFixed(1)+'/s'}
+function stats(){$('sDmg').textContent='⚔️ '+S.dmg.toFixed(1);$('sRate').textContent='🔥 '+S.rate.toFixed(1)+'/s'+(S.pow.pierce?'  🏹':'')+(S.pow.triple?'  ✳️':'')}
 function banner(t,s){$('bnT').textContent=t;$('bnS').textContent=s;$('bnS').style.display=s?'inline-block':'none';$('banner').style.opacity=1;clearTimeout(banner.tm);banner.tm=setTimeout(()=>$('banner').style.opacity=0,2600)}
 function formation(i){if(i===0)return[0,0];const a=i*2.39996,r=0.34*Math.sqrt(i);return[Math.cos(a)*r,-Math.abs(Math.sin(a))*r*0.9]}
 const MAXDRAW=220;
@@ -136,12 +144,10 @@ function syncUnits(snap){
   S.units.forEach((u,i)=>{const p=formation(i);u.ox=p[0];u.oz=p[1];if(snap){u.x=S.px+p[0];u.z=S.z+p[1]}});
 }
 function radius(){return 0.34*Math.sqrt(Math.min(S.n,MAXDRAW))}
-// remove soldiers standing inside a test
 function killWhere(test,cap){
   const shown=S.units.length;if(!shown)return 0;const ratio=S.n/shown;let k=0;
   S.units=S.units.filter(u=>{if(k<cap&&test(u)){k++;return false}return true});
   if(k){const lost=Math.max(1,Math.round(k*ratio));S.n=Math.max(0,S.n-lost);S.shake=0.15;
-    // keep formation compact
     S.units.forEach((u,i)=>{const p=formation(i);u.ox=p[0];u.oz=p[1]});
     if(S.units.length<Math.min(S.n,MAXDRAW))syncUnits(false);return lost}
   return 0;
@@ -156,19 +162,41 @@ addEventListener('keydown',e=>{if(!S)return;if(e.key==='ArrowLeft')S.targetPx=Ma
 
 // ---------- update ----------
 const SPEED=4.4,BSPEED=34,RANGE=34;
-function popup(text,col,x,z){S.popups.push({text,col,t:0,x:x??S.px,z:z??S.z})}
+function popup(text,col,x,z){if(S.popups.length>8)S.popups.shift();S.popups.push({text,col,t:0,x:x??S.px,z:z??S.z})}
+function gateHit(g,row){
+  g.flash=0.12;
+  if(g.kind==='mul')return;
+  if(g.kind==='div'){if(++g.prog>=g.need){g.kind='mul';g.v=3;g.gold=true;popup('¡×3 dorada!','#ffd84a',(g.x1+g.x2)/2,row.z)}return}
+  const scale=g.kind==='men'?6:15;
+  g.acc+=g.v<0?1:1/(1+g.v/scale);
+  while(g.acc>=1){g.acc--;g.v++;
+    if(g.v===0&&g.v0<0&&!g.gold){g.gold=true;g.v=-g.v0*3;popup('¡Dorada!','#ffd84a',(g.x1+g.x2)/2,row.z)}}
+}
 function applyGate(g){
   let txt,good=g.v>0;
   if(g.kind==='men'){const b=S.n;S.n=Math.max(0,S.n+g.v);txt=(g.v>0?'+':'')+(S.n-b)+' 👥';syncUnits(false)}
-  else if(g.kind==='mul'){const b=S.n;S.n=Math.min(b+30+level*12,S.n*g.v);txt='+'+(S.n-b)+' 👥';good=true;syncUnits(false)}
+  else if(g.kind==='mul'){const b=S.n;S.n=Math.min(b+(60+level*40)*(g.v-1),S.n*g.v);txt='+'+(S.n-b)+' 👥';good=true;syncUnits(false)}
+  else if(g.kind==='div'){S.n=Math.max(1,Math.floor(S.n/2));txt='÷2 👥';good=false;syncUnits(false)}
   else if(g.kind==='dmg'){S.dmg=Math.max(0.3,S.dmg*(1+g.v/100));txt=(g.v>0?'+':'')+g.v+'% ⚔️'}
-  else{S.rate=Math.max(0.6,Math.min(10,S.rate*(1+g.v/100)));txt=(g.v>0?'+':'')+g.v+'% 🔥'}
+  else{S.rate=Math.max(0.6,S.rate*(1+g.v/100));txt=(g.v>0?'+':'')+g.v+'% 🔥'}
   popup(txt,good?'#7dff8a':'#ff5a5a');stats();
 }
-function explode(b){b.alive=false;S.sparks.push({x:b.x,z:b.z,t:0,big:1,col:'#ff8a2a'});S.shake=0.3;
-  for(const e of S.lv.items)if(e.type==='enemy'&&e.alive&&Math.hypot(e.x-b.x,e.z-b.z)<3.4){e.hp-=e.boss?20*level:9999;if(e.hp<=0)kill(e)}
+function explode(b){if(!b.alive)return;b.alive=false;S.sparks.push({x:b.x,z:b.z,t:0,big:1,col:'#ff8a2a'});S.shake=0.3;
+  for(const e of S.lv.items){if(!e.alive)continue;const d=Math.hypot(e.x-b.x,e.z-b.z);
+    if(e.type==='enemy'&&d<3.6){e.hp-=e.boss?e.max*0.06:9999;if(e.hp<=0)kill(e)}
+    else if(e.type==='barrel'&&d<4.2)explode(e)}
   killWhere(u=>Math.hypot(u.x-b.x,u.z-b.z)<2.2,999)}
-function kill(e){e.alive=false;S.sparks.push({x:e.x,z:e.z,t:0,big:e.boss})}
+function kill(e){e.alive=false;if(S.sparks.length<60||e.boss)S.sparks.push({x:e.x,z:e.z,t:0,big:e.boss})}
+function openChest(e){e.alive=false;const c=15+level*8;S.loot+=c;S.sparks.push({x:e.x,z:e.z,t:0,big:1,col:'#ffd84a'});
+  const opts=['pierce','triple','fury'].filter(k=>!S.pow[k]||k==='fury');const k=opts[Math.floor(Math.random()*opts.length)];
+  if(k==='fury'){S.dmg*=1.6;banner('¡Furia!','⚔️ +60% de daño')}else{S.pow[k]=1;banner(k==='pierce'?'¡Flechas perforantes!':'¡Disparo triple!',k==='pierce'?'Atraviesan 3 enemigos':'Tres flechas por disparo')}
+  popup('🪙+'+c,'#ffd84a',e.x,e.z);stats()}
+function crit(e,x){const now=S.t;if(now-S.critT>0.35){S.critT=now;popup(x,'#ffd84a',e.x+(Math.random()-.5)*2,e.z-1)}}
+function bossMult(e){
+  if(e.kind==='dragon'&&S.fires.length){crit(e,'¡Crítico ×3!');return 3}
+  if(e.kind==='troll'&&e.stun>0){crit(e,'¡×2.5!');return 2.5}
+  if(e.kind==='lich'&&e.chan>0){crit(e,'¡×3!');e.chanDmg=(e.chanDmg||0);return 3}
+  return 1}
 function update(dt){
   if(!S)return;S.t+=dt;
   S.px+=(S.targetPx-S.px)*Math.min(1,dt*10);
@@ -180,78 +208,92 @@ function update(dt){
   if(!(bossNear&&bd<hold+2.5))S.z+=SPEED*dt;
   $('progI').style.width=Math.min(100,S.z/S.lv.end*100)+'%';
   // fire
-  const shooters=Math.min(S.n,40),per=S.dmg*Math.max(1,S.n/40);
-  S.fireAcc+=shooters*S.rate*dt;
-  while(S.fireAcc>=1&&S.units.length){S.fireAcc--;const u=S.units[Math.floor(Math.random()*Math.min(S.units.length,40))];S.bullets.push({x:u.x+(Math.random()-.5)*0.2,z:u.z+0.4,d:per})}
-  if(S.bullets.length>400)S.bullets.splice(0,S.bullets.length-400);
+  const shooters=Math.min(S.n,40),rr=Math.min(S.rate,12),per=S.dmg*Math.max(1,Math.pow(S.n/40,0.7))*Math.max(1,S.rate/12);
+  S.fireAcc+=shooters*rr*dt;
+  while(S.fireAcc>=1&&S.units.length){S.fireAcc--;const u=S.units[Math.floor(Math.random()*Math.min(S.units.length,40))];
+    const mk=(dx)=>S.bullets.push({x:u.x+dx+(Math.random()-.5)*0.2,z:u.z+0.4,d:per,p:S.pow.pierce?3:0,hitE:null});
+    mk(0);if(S.pow.triple){mk(-0.5);mk(0.5)}}
+  if(S.bullets.length>500)S.bullets.splice(0,S.bullets.length-500);
   // enemies
+  const enr=boss.hp<boss.max*0.5?0.6:1;
   for(const e of items){if(e.type!=='enemy'||!e.alive)continue;e.hit=Math.max(0,e.hit-dt);
     const d=e.z-S.z;if(d>(e.boss?RANGE+8:26))continue;
     if(e.boss){
+      e.stun=Math.max(0,e.stun-dt);
+      if(e.stun>0)continue;
       if(d>hold)e.z-=e.speed*dt;
       e.x+=Math.sign(S.px*0.6-e.x)*Math.min(Math.abs(S.px*0.6-e.x),0.8*dt);
+      if(e.chan>0){e.chan-=dt;if(e.chanDmg>e.max*0.08){e.chan=0;e.chanDmg=0;popup('¡Interrumpido!','#7dff6a',e.x,e.z-2);e.cd=3;continue}
+        if(e.chan<=0){const k=6+Math.min(14,level);for(let i=0;i<k;i++)items.push({type:'enemy',kind:'orc',x:Math.max(-ROAD+.6,Math.min(ROAD-.6,e.x+(Math.random()*2-1)*3.5)),z:e.z-1.5-Math.random()*3,hp:ART.orc.hp*(1+(level-1)*0.75),max:1,speed:3,bite:1,alive:true,hit:0,cd:9,ph:Math.random()*6});S.sparks.push({x:e.x,z:e.z-1.5,t:0,big:1,col:'#7dff6a'})}
+        continue}
       e.cd-=dt;
       if(e.cd<=0&&d<RANGE){
-        if(e.kind==='troll'){e.cd=Math.max(1.1,2.4-level*0.05);S.rocks.push({x0:e.x,z0:e.z-1,x:S.px+(Math.random()-.5)*1.5,z:S.z+0.5,t:0,T:1.25})}
-        else if(e.kind==='dragon'){e.cd=Math.max(1.6,3.2-level*0.06);const side=Math.floor(Math.random()*3);const zones=[[-ROAD,0.6],[-0.6,ROAD],[-2.2,2.2]];S.fires.push({x1:zones[side][0],x2:zones[side][1],t:0,warn:1.1,dur:0.7})}
-        else{e.cd=Math.max(2,3.6-level*0.05);const k=3+Math.min(6,Math.floor(level/2));for(let i=0;i<k;i++)items.push({type:'enemy',kind:'orc',x:e.x+(Math.random()*2-1)*3,z:e.z-1.5-Math.random()*2,hp:ART.orc.hp*(1+(level-1)*0.9),max:1,speed:3,bite:1,alive:true,hit:0,cd:9,ph:Math.random()*6});S.sparks.push({x:e.x,z:e.z-1.5,t:0,big:1,col:'#7dff6a'})}
+        if(e.kind==='troll'){e.cd=Math.max(0.8,2.2-level*0.05)*enr;const n=enr<1?2:1;for(let j=0;j<n;j++)S.rocks.push({x0:e.x,z0:e.z-1,x:S.px+(Math.random()-.5)*2.5,z:S.z+0.5,t:0,T:1.5,hp:4+level*2})}
+        else if(e.kind==='dragon'){e.cd=Math.max(1.4,3-level*0.06)*enr;const side=Math.floor(Math.random()*3);const zones=[[-ROAD,0.6],[-0.6,ROAD],[-2.2,2.2]];S.fires.push({x1:zones[side][0],x2:zones[side][1],t:0,warn:enr<1?0.8:1.1,dur:0.8})}
+        else{e.cd=Math.max(2,3.4-level*0.05)*enr;e.chan=1.4;e.chanDmg=0}
       }
       continue;
     }
     const A=ART[e.kind];
-    if(A.ranged&&d<14&&d>4){e.cd-=dt;if(e.cd<=0){e.cd=2.2+Math.random();S.shots.push({x:e.x,z:e.z,vx:(S.px-e.x),vz:(S.z-e.z),t:0})}}
+    if(A.ranged&&d<14&&d>4){e.cd-=dt;if(e.cd<=0){e.cd=2+Math.random();S.shots.push({x:e.x,z:e.z,vx:(S.px-e.x),vz:(S.z-e.z),t:0})}}
     else e.z-=e.speed*dt;
     const sway=e.kind==='wolf'?Math.sin(S.t*3+e.ph)*1.5:0;
     const tx=S.px+sway;e.x+=Math.sign(tx-e.x)*Math.min(Math.abs(tx-e.x),(e.kind==='wolf'?1.6:0.6)*dt);
   }
-  // enemy bolts
   for(const s of S.shots){const L=Math.hypot(s.vx,s.vz)||1;s.x+=s.vx/L*13*dt;s.z+=s.vz/L*13*dt;s.t+=dt;
-    if(killWhere(u=>Math.abs(u.x-s.x)<0.45&&Math.abs(u.z-s.z)<0.45,1))s.dead=1;if(s.t>2.5||s.z<S.z-3)s.dead=1}
+    if(killWhere(u=>Math.abs(u.x-s.x)<0.45&&Math.abs(u.z-s.z)<0.45,2))s.dead=1;if(s.t>2.5||s.z<S.z-3)s.dead=1}
   S.shots=S.shots.filter(s=>!s.dead);
-  // rocks
-  for(const k of S.rocks){k.t+=dt;if(k.t>=k.T){k.dead=1;S.sparks.push({x:k.x,z:k.z,t:0,col:'#9a8a7a',big:0});killWhere(u=>Math.hypot(u.x-k.x,u.z-k.z)<1.6,999)}}
+  for(const k of S.rocks){k.t+=dt;if(k.t>=k.T){k.dead=1;S.sparks.push({x:k.x,z:k.z,t:0,col:'#9a8a7a',big:0});killWhere(u=>Math.hypot(u.x-k.x,u.z-k.z)<1.7,999)}}
   S.rocks=S.rocks.filter(k=>!k.dead);
-  // dragon fire
-  for(const f of S.fires){f.t+=dt;if(f.t>f.warn)killWhere(u=>u.x>f.x1&&u.x<f.x2,Math.ceil(dt*40))}
+  for(const f of S.fires){f.t+=dt;if(f.t>f.warn)killWhere(u=>u.x>f.x1&&u.x<f.x2,Math.ceil(dt*60))}
   S.fires=S.fires.filter(f=>f.t<f.warn+f.dur);
-  // saws
   for(const s of items)if(s.type==='saw'){s.x=Math.sin(S.t*s.sp+s.ph)*(ROAD-1);if(Math.abs(s.z-S.z)<4)killWhere(u=>Math.hypot(u.x-s.x,u.z-s.z)<0.95,999)}
-  // bullets
+  // bullets (bucketed by z)
   const gatesNear=items.filter(it=>it.type==='gates'&&!it.used&&it.z-S.z<RANGE);
-  const foes=items.filter(e=>(e.type==='enemy'||e.type==='barrel'||e.type==='chest')&&e.alive&&e.z-S.z<RANGE+1);
+  const foes=[],B=new Map();
+  for(const e of items)if((e.type==='enemy'||e.type==='barrel'||e.type==='chest')&&e.alive&&e.z-S.z<RANGE+1){foes.push(e);if(!e.boss){const k=Math.floor(e.z);let a=B.get(k);if(!a)B.set(k,a=[]);a.push(e)}}
+  const rocksAir=S.rocks.map(k=>{const u=k.t/k.T;return{k,x:k.x0+(k.x-k.x0)*u,z:k.z0+(k.z-k.z0)*u}});
   for(let i=S.bullets.length-1;i>=0;i--){const b=S.bullets[i];const pz=b.z;b.z+=BSPEED*dt;let gone=b.z-S.z>RANGE;
-    if(!gone)for(const row of gatesNear){if(pz<row.z&&b.z>=row.z){for(const g of row.g)if(b.x>g.x1&&b.x<g.x2&&KINDS[g.kind].step){g.v=Math.min(g.max,g.v+KINDS[g.kind].step);g.flash=0.12;gone=true}if(gone)break}}
-    if(!gone)for(const e of foes){const rr=e.boss?1.8:e.type!=='enemy'?0.6:0.3*ART[e.kind].h+0.1;if(Math.abs(e.z-b.z)<rr+0.3&&Math.abs(e.x-b.x)<rr){
-      e.hit=0.08;gone=true;
-      if(e.type==='barrel'){if(--e.hp<=0)explode(e)}
-      else if(e.type==='chest'){e.hp-=b.d;if(e.hp<=0){e.alive=false;const c=10+level*6;S.loot+=c;S.dmg*=1.15;stats();popup('🪙+'+c+'  ⚔️+15%','#ffd84a',e.x,e.z);S.sparks.push({x:e.x,z:e.z,t:0,big:1,col:'#ffd84a'})}}
-      else{e.hp-=b.d;if(e.hp<=0){kill(e);if(e.boss)S.shake=0.5}}
-      break}}
+    if(!gone)for(const row of gatesNear){if(pz<row.z&&b.z>=row.z){for(const g of row.g)if(b.x>g.x1&&b.x<g.x2){gateHit(g,row);gone=true}if(gone)break}}
+    if(!gone)for(const R of rocksAir){if(Math.abs(R.x-b.x)<0.7&&Math.abs(R.z-b.z)<0.9){gone=true;if(--R.k.hp<=0&&!R.k.dead){R.k.dead=1;S.sparks.push({x:R.x,z:R.z,t:0,col:'#9a8a7a'});boss.stun=2;popup('¡Aturdido!','#ffd84a',boss.x,boss.z-2)}break}}
+    if(!gone){let target=null;
+      for(let k=Math.floor(b.z)-2;k<=Math.floor(b.z)+2&&!target;k++){const a=B.get(k);if(!a)continue;for(const e of a){if(!e.alive||e===b.hitE)continue;const r2=e.type!=='enemy'?0.6:0.3*ART[e.kind].h+0.1;if(Math.abs(e.z-b.z)<r2+0.3&&Math.abs(e.x-b.x)<r2){target=e;break}}}
+      if(!target&&boss.alive&&Math.abs(boss.z-b.z)<2.1&&Math.abs(boss.x-b.x)<1.8)target=boss;
+      if(target){const e=target;e.hit=0.08;
+        if(e.type==='barrel'){if(--e.hp<=0)explode(e);gone=true}
+        else if(e.type==='chest'){e.hp-=b.d;gone=true;if(e.hp<=0)openChest(e)}
+        else{const dmg=e.boss?b.d*bossMult(e):b.d;e.hp-=dmg;if(e.boss&&e.chan>0)e.chanDmg+=dmg;
+          if(e.hp<=0){kill(e);if(e.boss)S.shake=0.5}
+          if(b.p>0&&!e.boss){b.p--;b.hitE=e}else gone=true}}}
     if(gone)S.bullets.splice(i,1);
   }
   for(const row of gatesNear)if(S.z>=row.z){row.used=true;for(const g of row.g)if(S.px>g.x1-0.3&&S.px<g.x2+0.3){applyGate(g);break}}
-  // contact
   const front=S.z+0.6,rad=radius()+0.5;
   for(const e of foes){
     if(e.type==='barrel'){if(e.z<=front&&Math.abs(e.x-S.px)<rad)explode(e);else if(e.z<S.z-4)e.alive=false;continue}
     if(e.type==='chest'){if(e.z<S.z-4)e.alive=false;continue}
-    if(e.boss){if(e.z-S.z<hold+0.5&&e.kind==='troll'){S.eat+=dt*(5+level);while(S.eat>=1){S.eat--;S.n--}S.shake=0.12;syncUnits(false)}continue}
-    if(e.z<=front&&Math.abs(e.x-S.px)<rad){e.alive=false;S.n=Math.max(0,S.n-e.bite);S.shake=0.12;S.sparks.push({x:e.x,z:e.z,t:0});syncUnits(false)}
+    if(e.boss){if(e.z-S.z<hold+0.5&&e.kind==='troll'&&e.stun<=0){S.eat+=dt*(5+level*2);while(S.eat>=1){S.eat--;S.n--}S.shake=0.12;syncUnits(false)}continue}
+    if(e.z<=front&&Math.abs(e.x-S.px)<rad){e.alive=false;S.n=Math.max(0,S.n-e.bite);S.shake=0.12;if(S.sparks.length<60)S.sparks.push({x:e.x,z:e.z,t:0});syncUnits(false)}
     else if(e.z<S.z-4)e.alive=false;
   }
   if(S.n<=0)return lose();
   if(!boss.alive)return win();
-  for(const row of items)if(row.type==='gates')for(const g of row.g)g.flash=Math.max(0,g.flash-dt);
+  if(S.t%5<dt)S.lv.items=items.filter(e=>e.alive!==false||e.type==='gates'||e.type==='saw'||e.boss);
+  for(const row of S.lv.items)if(row.type==='gates')for(const g of row.g)g.flash=Math.max(0,g.flash-dt);
   animUnits(dt);
   S.popups.forEach(p=>p.t+=dt);S.popups=S.popups.filter(p=>p.t<1.1);
   S.sparks.forEach(p=>p.t+=dt);S.sparks=S.sparks.filter(p=>p.t<0.5);
   S.shake=Math.max(0,S.shake-dt);
-  if(bossNear){if($('boss').style.display!=='block')banner(ART[boss.kind].name,'');$('boss').style.display='block';$('bossFill').style.width=Math.max(0,boss.hp/boss.max*100)+'%';$('bossLab').textContent='👑 '+ART[boss.kind].name+'  '+Math.max(0,Math.ceil(boss.hp))}
+  if(bossNear){if($('boss').style.display!=='block')banner(ART[boss.kind].name,'');$('boss').style.display='block';$('bossFill').style.width=Math.max(0,boss.hp/boss.max*100)+'%';$('bossLab').textContent='👑 '+ART[boss.kind].name+'  '+Math.max(0,Math.ceil(boss.hp))+(enr<1?'  😡':'')}
 }
 function animUnits(dt){for(const u of S.units){const tx=Math.max(-ROAD+0.3,Math.min(ROAD-0.3,S.px+u.ox)),tz=S.z+u.oz;u.x+=(tx-u.x)*Math.min(1,dt*8);u.z+=(tz-u.z)*Math.min(1,dt*8)}}
-function win(){S.state='done';$('boss').style.display='none';const got=25+level*12+Math.min(S.n,200)+S.loot;coins+=got;level++;ls.set('legion-level3',level);ls.set('legion-coins',coins);
+function win(){S.state='done';fails=0;$('boss').style.display='none';const got=25+level*12+Math.min(S.n,200)+S.loot;coins+=got;level++;ls.set('legion-level3',level);ls.set('legion-coins',coins);
   $('wtxt').textContent='🪙 +'+got;shop();setTimeout(()=>$('win').classList.remove('hide'),600)}
-function lose(){S.state='done';S.n=0;S.units=[];$('boss').style.display='none';coins+=S.loot;ls.set('legion-coins',coins);$('ltxt').textContent=S.loot?'Guardaste 🪙 '+S.loot+' de los cofres. Mejora tu legión y vuelve a intentarlo.':'Dispara más a las puertas y esquiva los ataques.';shop();$('lose').classList.remove('hide')}
+function lose(){S.state='done';S.n=0;S.units=[];$('boss').style.display='none';coins+=S.loot;ls.set('legion-coins',coins);
+  if(failLevel!==level){failLevel=level;fails=0}fails++;
+  let t=S.loot?'Guardaste 🪙 '+S.loot+' de los cofres. ':'';
+  t+=fails>=2?HINTS[(level+fails)%HINTS.length]:'Hay más de una forma de ganar este nivel.';
+  $('ltxt').textContent=t;shop();$('lose').classList.remove('hide')}
 
 // ---------- shop ----------
 const UPS=[{k:'men',ic:'👥',lab:'Soldados al inicio'},{k:'dmg',ic:'⚔️',lab:'Daño'},{k:'rate',ic:'🔥',lab:'Velocidad'}];
@@ -321,6 +363,9 @@ function drawImg(name,x,z,hw,flash,e,ph,run){const p=P(x,0,z);if(!p)return;const
   else{cx.fillStyle='#888';cx.fillRect(p.x-w/2,p.y-h,w,h)}
   if(e&&!e.boss&&e.max>2&&e.hp<e.max){cx.fillStyle='#000a';cx.fillRect(p.x-w*0.35,p.y-h-6,w*0.7,4);cx.fillStyle=e.type==='chest'?'#ffd84a':'#ff4a3a';cx.fillRect(p.x-w*0.35,p.y-h-6,w*0.7*Math.max(0,e.hp/e.max),4)}}
 function drawEnemy(e){const A=ART[e.kind];const t=S.t*9+e.ph;
+  if(e.boss){const p=P(e.x,0,e.z);if(p){let glow=null;if(e.kind==='lich'&&e.chan>0)glow='#7dff6a';if(e.kind==='dragon'&&S.fires.length)glow='#ffb02a';if(e.stun>0)glow='#ffe14a';
+    if(glow){cx.globalAlpha=0.35+0.2*Math.sin(S.t*20);cx.fillStyle=glow;cx.beginPath();cx.ellipse(p.x,p.y-p.s*A.h*0.5,p.s*A.h*0.5,p.s*A.h*0.6,0,0,7);cx.fill();cx.globalAlpha=1}
+    if(e.stun>0){cx.font=`${p.s*0.8}px system-ui`;cx.textAlign='center';cx.fillText('💫',p.x,p.y-p.s*A.h*1.02)}}}
   drawImg(A.img,e.x,e.z,A.h*(e.boss?1:1+Math.sin(t)*0.03),e.hit>0,e,e.ph,!e.boss)}
 function drawBarrel(b){const p=P(b.x,0,b.z);if(!p)return;const w=p.s*0.9,h=p.s*1.1;
   cx.fillStyle='#0003';cx.beginPath();cx.ellipse(p.x,p.y,w*0.55,h*0.08,0,0,7);cx.fill();
@@ -336,16 +381,18 @@ function drawSaw(s){const p=P(s.x,1,s.z);if(!p)return;const r=p.s*0.95;
 function bubble(x,z,n,col){const p=P(x,2.1,z);if(!p)return;const fs=Math.max(14,Math.min(26,p.s*0.6));cx.font=`900 ${fs}px system-ui`;const t=String(n),w=cx.measureText(t).width+fs;
   cx.fillStyle=col;cx.beginPath();cx.roundRect(p.x-w/2,p.y-fs,w,fs*1.4,fs*0.5);cx.fill();cx.fillStyle='#fff';cx.textAlign='center';cx.fillText(t,p.x,p.y+fs*0.1)}
 function drawGates(row){
-  for(const g of row.g){const good=g.kind==='mul'||g.v>0;
+  for(const g of row.g){const good=g.kind==='mul'||(g.kind!=='div'&&g.v>0);
     const a=P(g.x1,0,row.z),b=P(g.x1,2.8,row.z),c=P(g.x2,2.8,row.z),d=P(g.x2,0,row.z);if(!a)continue;
-    cx.globalAlpha=0.75;quad(a,b,c,d,good?(g.flash>0?'#79b4ff':'#2f86ff'):(g.flash>0?'#ff8a8a':'#ff3b3b'));cx.globalAlpha=1;
-    cx.strokeStyle=good?'#bfe0ff':'#ffc1c1';cx.lineWidth=Math.max(2,a.s*0.08);cx.strokeRect(b.x,b.y,c.x-b.x,a.y-b.y);
+    const col=g.gold?(g.flash>0?'#ffe27a':'#ffbf1a'):good?(g.flash>0?'#79b4ff':'#2f86ff'):(g.flash>0?'#ff8a8a':'#ff3b3b');
+    cx.globalAlpha=0.78;quad(a,b,c,d,col);cx.globalAlpha=1;
+    cx.strokeStyle=g.gold?'#fff3c4':good?'#bfe0ff':'#ffc1c1';cx.lineWidth=Math.max(2,a.s*(g.gold?0.14:0.08));cx.strokeRect(b.x,b.y,c.x-b.x,a.y-b.y);
     const m=P((g.x1+g.x2)/2,1.55,row.z),l=P((g.x1+g.x2)/2,0.7,row.z);
-    const t=g.kind==='mul'?'×'+g.v:(g.v>0?'+':'')+g.v+(g.kind==='men'?'':'%');
+    const t=g.kind==='mul'?'×'+g.v:g.kind==='div'?'÷2':(g.v>0?'+':'')+g.v+(g.kind==='men'?'':'%');
     const icon=g.kind==='dmg'?'⚔️':g.kind==='rate'?'🔥':'👥';
     const fs=Math.max(12,m.s*1.05);cx.textAlign='center';cx.textBaseline='middle';cx.fillStyle='#fff';cx.strokeStyle='#0008';
     cx.font=`900 ${fs}px system-ui`;cx.lineWidth=fs*0.12;cx.strokeText(t,m.x,m.y);cx.fillText(t,m.x,m.y);
-    cx.font=`800 ${Math.max(9,fs*0.42)}px system-ui`;cx.fillText(icon+' '+KINDS[g.kind].lab,l.x,l.y);cx.textBaseline='alphabetic'}
+    cx.font=`800 ${Math.max(9,fs*0.42)}px system-ui`;cx.fillText(icon+' '+KINDS[g.kind].lab,l.x,l.y);cx.textBaseline='alphabetic';
+    if(g.kind==='div'&&g.prog>0){const w=(c.x-b.x)*0.7,x=(b.x+c.x)/2-w/2,y=l.y+fs*0.4;cx.fillStyle='#0008';cx.fillRect(x,y,w,5);cx.fillStyle='#ffd84a';cx.fillRect(x,y,w*g.prog/g.need,5)}}
 }
 
 // ---------- loop ----------
